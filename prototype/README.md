@@ -1,30 +1,24 @@
-# FDE Game · Piloto de siete días
+# FDE Game · El terminal de los ecos
+Primera semana jugable. Siete fragmentos de una aventura 2D de exploración y práctica técnica. El piloto acaba con la pista del fragmento 008, sin implementar ni revelar su lección.
 
-**Disponible:** prólogo y día 1, «La piedra de diagnóstico». Los días 2–7 están diseñados, no implementados. El arte del prólogo todavía es provisional.
+## Empezar
+- Requisitos: Godot **4.3 .NET**, SDK **.NET 8**, Python 3.8+ con `venv` y Git 2.23+ accesibles desde PATH. Las herramientas no se instalan desde el juego. SQL del primer día usa SQLite local (ejecutable o módulo estándar de Python).
+- Abre `prototype/project.godot` en Godot .NET; compila y ejecuta con F5. Explora con el ratón o con los botones enfocables con Tab. El anillo más luminoso marca el artefacto.
+- Cada fragmento tiene un fondo original, una lección en texto y un resumen hablado por ECO que puedes escuchar o detener. Los subtítulos completos de la narración se conservan en `audio/dayNN.txt`. Los laboratorios muestran las acciones disponibles con `help`, `ayuda` o las indicadas en pantalla.
+- Las prácticas escriben solo en la carpeta privada de la partida. Puedes abrirla desde el juego, revisar archivos con tu editor habitual y conservar las bitácoras. Reiniciar crea una partida nueva, sin borrar las anteriores. No pruebes con claves ni con proyectos reales.
+- El terminal de juego no es una shell general. Las acciones disponibles se limitan a la práctica prevista; Git trabaja en repositorios locales aislados, Python usa scripts de laboratorio y las variables sensibles del día 5 son ficticias.
 
-## Jugar al día 1
+| Día | Escenario y práctica | Evidencia verificable |
+| --- | --- | --- |
+| 1 | Piedra de diagnóstico: SDK .NET, consulta SQLite en memoria y Python | Observaciones reales y bitácora del inventario |
+| 2 | Raíces: localizar telemetría y diagnosticar su bloqueo en el laboratorio | Ruta absoluta, relativa y bitácora |
+| 3 | Cámara: crear y verificar dos entornos virtuales Python | Ejecuciones aisladas y comparación reproducible |
+| 4 | Registro: cambios pequeños, diferencia e historial Git; recuperación segura | Historial, diferencia y recuperación local |
+| 5 | Vasija: configuración, secreto ficticio y rotación | Ejemplo público, exclusión y arranque verificados |
+| 6 | Núcleo: ensamblar y repetir el diagnóstico en otro espacio limpio | Repositorio y registro de reproducción |
+| 7 | Puerta: recuperar un entorno dañado, verificarlo y justificarlo | Fallo inicial, reparación, pruebas, registro y conclusión |
 
-1. Abre `prototype/project.godot` con **Godot 4.3 .NET** y el **SDK de .NET 8**. Compila y ejecuta con F5.
-2. Explora el cráter, inspecciona la piedra y abre la lección de ECO.
-3. En el laboratorio, pulsa **Ejecutar comprobaciones locales de solo lectura**. El juego ejecuta comandos predefinidos sin shell; no acepta comandos escritos por el jugador, no instala herramientas y no necesita red ni credenciales.
-4. Clasifica los tres resultados y deja una conclusión propia. Un programa que falta o falla también es un diagnóstico válido si lo identificas.
-5. Se guarda `diagnostics/README.md` en la carpeta local de datos del juego. La pista del fragmento 002 se abre después, sin revelar su lección. No incluyas secretos en la bitácora.
+La pista siguiente exige evidencia; el día 7 no ofrece una solución guiada. El juego verifica las acciones y la presencia de una justificación, no evalúa automáticamente su significado. ECO está pregrabado con una voz sintética local y ofrece pistas escritas contextualizadas: no es aún un tutor conversacional, no escucha ni observa VS Code. El piloto no requiere cuentas, red ni modelos en tiempo de juego.
 
-### Qué comprueba
-
-- C#/.NET: SDK disponibles mediante `dotnet --list-sdks`. No compila proyectos del jugador.
-- Python: versión del intérprete Python 3, con alternativas para Windows y Linux.
-- SQL: ejecuta un SELECT en SQLite **en memoria**, con el ejecutable local o el módulo estándar de Python. No consulta ninguna base de datos del usuario ni prueba un servidor remoto.
-- Si no se encuentra el ejecutable en PATH, no se presupone que esté desinstalado. La verificación comprueba la clasificación de las salidas; **no** evalúa automáticamente el contenido de la explicación escrita.
-
-## Prueba de regresión
-
-Tras compilar, lanza desde la carpeta `prototype`, con un directorio de datos de Godot nuevo y separado, y con `FDE_TEST_ISOLATED=1`:
-
-```sh
-FDE_TEST_ISOLATED=1 XDG_DATA_HOME="$(mktemp -d)" godot --headless --path . --script res://tools/Smoke.gd
-```
-
-Por defecto espera disponibilidad de .NET, Python y SQLite (nativo o incluido en Python). En laboratorios con otras condiciones usa `FDE_EXPECT_STATES` con tres números separados por comas: 1 operativo, 2 no localizado, 3 incompleto, 4 fallo. No ejecutes la prueba con tu partida normal. Para capturar el laboratorio real, usa una pantalla gráfica, omite `--headless` y añade `-- --capture`.
-
-El tutor hablado, la revisión de la explicación por ECO y la integración con VS Code están pendientes. La validación curricular y la expansión se harán sobre el piloto de siete días.
+## Verificación
+Ver [prueba del piloto](tools/PilotQA.md). Comprueba el recorrido completo en un perfil temporal, no en la partida real. Para capturas usa el modo gráfico del mismo test, que genera un PNG de cada escenario ejecutado en Godot.

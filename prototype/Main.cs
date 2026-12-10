@@ -6,9 +6,9 @@ using System.Linq;
 
 public partial class Main : Control
 {
-    private enum Stage { Explore, Lesson, Practice, Complete, Clue }
-    private const string SavePath = "user://fdegame_pilot_01.cfg";
-    private const string Evidence = "user://diagnostics/README.md";
+    private enum Stage { Explore, Lesson, Practice, Complete, Clue, Final }
+    private const string SavePath = "user://fdegame_week_01.cfg";
+    private string Evidence => $"user://pilot-runs/{_runId}/evidence/day-01.md";
     private readonly HashSet<string> _inspected = new();
     private readonly OptionButton[] _choices = new OptionButton[3];
     private readonly Label[] _results = new Label[3];
@@ -25,6 +25,8 @@ public partial class Main : Control
 
     public override void _Ready()
     {
+        AddBackdrop();
+        Theme = BuildTheme();
         var margin = new MarginContainer();
         margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         foreach (var side in new[] {"left", "right", "top", "bottom"}) margin.AddThemeConstantOverride("margin_" + side, 22);
@@ -35,7 +37,9 @@ public partial class Main : Control
         var header = new HBoxContainer();
         page.AddChild(header);
         var heading = new Label { Text = "FDE GAME  /  EL DESPERTAR", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        heading.AddThemeFontSizeOverride("font_size", 25);
+        heading.AddThemeFontSizeOverride("font_size", 24);
+        heading.AddThemeColorOverride("font_color", new Color("#edf7f0"));
+        BuildWeekHeader(header);
         header.AddChild(heading);
         _reset = ButtonAt(header, "Reset", "Reiniciar piloto", ResetPilot);
         _status = new Label { Name = "Status" };
@@ -75,6 +79,7 @@ public partial class Main : Control
         _feedback = new Label { Name = "Feedback", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         page.AddChild(_feedback);
         _finish = ButtonAt(page, "Finish", "Revelar la pista del artefacto 002", () => Advance(Stage.Clue));
+        BuildWeek(page);
         LoadProgress();
         Render();
     }
@@ -98,6 +103,7 @@ public partial class Main : Control
         };
         if (!valid) return;
         _stage = stage;
+        if (stage != Stage.Lesson) _voice.Stop();
         _feedback.Text = "";
         SaveProgress();
         Render();
@@ -106,6 +112,12 @@ public partial class Main : Control
     private void InspectObject(string id)
     {
         if (_stage != Stage.Explore) return;
+        if (_day > 1)
+        {
+            if (id == "stone") OpenWeekFragment();
+            else _feedback.Text = "ECO: la señal más fuerte viene del objeto marcado con un anillo.";
+            return;
+        }
         _inspected.Add(id);
         _story.Text = id switch
         {
@@ -155,7 +167,7 @@ public partial class Main : Control
             _feedback.Text = "Añade una conclusión y un siguiente paso (entre 30 y 3000 caracteres). No incluyas contraseñas.";
             return;
         }
-        if (DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("user://diagnostics")) != Error.Ok)
+        if (DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath($"user://pilot-runs/{_runId}/evidence")) != Error.Ok)
         {
             _feedback.Text = "No se pudo crear la carpeta de la bitácora. La pista sigue bloqueada.";
             return;
@@ -178,6 +190,15 @@ public partial class Main : Control
                 return;
             }
         }
+        // Preserve the familiar day-1 cumulative artifact within this run.
+        var diag = System.IO.Path.Combine(LabRoot(), "diagnostics");
+        try
+        {
+            System.IO.Directory.CreateDirectory(diag);
+            System.IO.File.Copy(ProjectSettings.GlobalizePath(Evidence), System.IO.Path.Combine(diag, "README.md"), true);
+        }
+        catch (System.IO.IOException) { _feedback.Text = "No se pudo copiar la bitácora al laboratorio."; return; }
+        catch (UnauthorizedAccessException) { _feedback.Text = "El laboratorio no tiene permiso de escritura."; return; }
         _stage = Stage.Complete;
         _feedback.Text = "";
         SaveProgress();
@@ -186,13 +207,23 @@ public partial class Main : Control
 
     private void Render()
     {
+        RenderWeekChrome();
+        _scene.Day = _day;
+        _scene.ActiveHotspots = _stage == Stage.Explore;
+        if (_day > 1)
+        {
+            _story.Hide(); _artifact.Hide(); _lesson.Hide(); _lab.Hide(); _finish.Hide();
+            RenderWeekMission();
+            return;
+        }
+        _story.Show();
         _status.Text = _stage switch
         {
             Stage.Explore => "Prólogo · Explora los objetos del escenario",
             Stage.Lesson => "Fragmento 001 · Diagnóstico de C#, SQL y Python",
             Stage.Practice => "Laboratorio 01 · Diagnostica el terminal y registra evidencias",
             Stage.Complete => "Fragmento 001 · Comprobaciones y clasificación completadas",
-            _ => "Pista 002 desbloqueada · La misión siguiente todavía no está disponible"
+            _ => "Pista 002 desbloqueada · Sigue las raíces hacia la segunda misión"
         };
         _story.CustomMinimumSize = new Vector2(0, _stage == Stage.Practice ? 76 : 108);
         _story.SizeFlagsVertical = _stage == Stage.Lesson ? SizeFlags.ExpandFill : SizeFlags.Fill;
@@ -218,6 +249,11 @@ public partial class Main : Control
             if (_readings is not null) _results[i].Text = _readings[i].Tool + "  ·  " + _readings[i].Output;
         }
         _finish.Visible = _stage == Stage.Complete;
+        _weekNext.Visible = _stage == Stage.Clue;
+        _weekNext.Text = "Seguir las raíces · Día 2";
+        _weekArtifact.Visible = _stage == Stage.Explore;
+        _weekArtifact.Text = "Inspeccionar la piedra";
+        RenderVoice();
     }
 
     private const string LessonText =
@@ -231,6 +267,10 @@ public partial class Main : Control
     {
         var cfg = new ConfigFile();
         cfg.SetValue("progress", "stage", (int)_stage);
+        cfg.SetValue("progress", "day", _day);
+        cfg.SetValue("progress", "run", _runId);
+        cfg.SetValue("progress", "lab_done", _weekLabDone);
+        cfg.SetValue("progress", "history", new Godot.Collections.Array<string>(_history));
         cfg.SetValue("progress", "inspected", new Godot.Collections.Array<string>(_inspected));
         if (cfg.Save(SavePath) != Error.Ok) _feedback.Text = "No se pudo guardar el progreso.";
     }
@@ -240,15 +280,40 @@ public partial class Main : Control
         var cfg = new ConfigFile();
         if (cfg.Load(SavePath) != Error.Ok) return;
         var stage = (int)cfg.GetValue("progress", "stage", 0);
-        _stage = (Stage)Math.Clamp(stage, 0, (int)Stage.Clue);
-        if (_stage >= Stage.Complete && !FileAccess.FileExists(Evidence)) _stage = Stage.Practice;
+        _day = Math.Clamp((int)cfg.GetValue("progress", "day", 1), 1, 7);
+        var run = cfg.GetValue("progress", "run", "").AsString();
+        if (Guid.TryParseExact(run, "N", out _)) _runId = run;
+        _stage = (Stage)Math.Clamp(stage, 0, (int)(_day == 7 ? Stage.Final : Stage.Clue));
+        _weekLabDone = _day > 1 && (bool)cfg.GetValue("progress", "lab_done", false);
+        foreach (var line in cfg.GetValue("progress", "history", new Godot.Collections.Array<string>())
+                     .AsGodotArray<string>().TakeLast(28))
+            _history.Add(line[..Math.Min(2450, line.Length)]);
+        for (int day = 1; day < _day; day++)
+        {
+            if (FileAccess.FileExists(EvidenceFor(day))) continue;
+            _day = day; _stage = Stage.Practice; _weekLabDone = false; _history.Clear(); break;
+        }
+        if (_stage >= Stage.Complete && !FileAccess.FileExists(EvidenceFor(_day)))
+        {
+            _stage = Stage.Practice; _weekLabDone = false;
+        }
+        if (_day > 1 && _stage == Stage.Practice && !_weekLabDone) OpenWeekLab();
         foreach (var obj in cfg.GetValue("progress", "inspected", new Godot.Collections.Array<string>()).AsGodotArray<string>())
             _inspected.Add(obj);
     }
 
     private void ResetPilot()
     {
-        if (_busy) return;
+        if (_busy || _weekBusy) return;
+        CloseWeekLab();
+        _voice.Stop();
+        _day = 1;
+        _runId = Guid.NewGuid().ToString("N");
+        _weekLabDone = false;
+        _history.Clear();
+        _weekTerminal.Clear();
+        _weekNotes.Clear();
+        _hint = 0;
         _stage = Stage.Explore;
         _inspected.Clear();
         _readings = null;
@@ -258,5 +323,9 @@ public partial class Main : Control
         Render();
     }
 
-    public override void _ExitTree() => _exiting = true;
+    public override void _ExitTree()
+    {
+        _exiting = true;
+        if (!_weekBusy) CloseWeekLab();
+    }
 }
