@@ -1,234 +1,262 @@
+#nullable enable
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 public partial class Main : Control
 {
     private enum Stage { Explore, Lesson, Practice, Complete, Clue }
-    private Stage _stage = Stage.Explore;
-    private Label _status = null!;
-    private RichTextLabel _story = null!;
-    private Button _artifact = null!;
-    private Button _lesson = null!;
-    private Button _practice = null!;
-    private Button _finish = null!;
-    private LineEdit _answer = null!;
-    private CrashScene _scene = null!;
+    private const string SavePath = "user://fdegame_pilot_01.cfg";
+    private const string Evidence = "user://diagnostics/README.md";
     private readonly HashSet<string> _inspected = new();
-    private const string SavePath = "user://fdegame_prototype.cfg";
+    private readonly OptionButton[] _choices = new OptionButton[3];
+    private readonly Label[] _results = new Label[3];
+    private Diagnostics.Result[]? _readings;
+    private Stage _stage;
+    private bool _busy;
+    private bool _exiting;
+    private CrashScene _scene = null!;
+    private Label _status = null!, _feedback = null!;
+    private RichTextLabel _story = null!;
+    private Button _reset = null!, _artifact = null!, _lesson = null!, _probe = null!, _assess = null!, _finish = null!;
+    private ScrollContainer _lab = null!;
+    private TextEdit _notes = null!;
 
     public override void _Ready()
     {
-        var root = new VBoxContainer();
-        root.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        root.AddThemeConstantOverride("separation", 10);
-        AddChild(root);
-
+        var margin = new MarginContainer();
+        margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        foreach (var side in new[] {"left", "right", "top", "bottom"}) margin.AddThemeConstantOverride("margin_" + side, 22);
+        AddChild(margin);
+        var page = new VBoxContainer { Name = "Page" };
+        page.AddThemeConstantOverride("separation", 10);
+        margin.AddChild(page);
         var header = new HBoxContainer();
-        root.AddChild(header);
-        var heading = new Label { Text = "FDE GAME  /  EL DESPERTAR" };
+        page.AddChild(header);
+        var heading = new Label { Text = "FDE GAME  /  EL DESPERTAR", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         heading.AddThemeFontSizeOverride("font_size", 25);
-        heading.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         header.AddChild(heading);
-        var reset = new Button { Text = "Reiniciar demo" };
-        reset.Pressed += ResetDemo;
-        header.AddChild(reset);
+        _reset = ButtonAt(header, "Reset", "Reiniciar piloto", ResetPilot);
+        _status = new Label { Name = "Status" };
+        page.AddChild(_status);
 
-        _status = new Label();
-        root.AddChild(_status);
-
-        _scene = new CrashScene { CustomMinimumSize = new Vector2(0, 330), SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        _scene = new CrashScene { Name = "Crash", CustomMinimumSize = new Vector2(0, 330), SizeFlagsVertical = SizeFlags.ExpandFill };
         _scene.ObjectSelected += InspectObject;
-        root.AddChild(_scene);
+        page.AddChild(_scene);
+        _story = new RichTextLabel { Name = "Story", CustomMinimumSize = new Vector2(0, 108), BbcodeEnabled = true, ScrollActive = true };
+        page.AddChild(_story);
+        _artifact = ButtonAt(page, "Artifact", "Extraer memoria de la piedra", () => Advance(Stage.Lesson));
+        _lesson = ButtonAt(page, "Lesson", "Abrir el laboratorio", () => Advance(Stage.Practice));
 
-        _story = new RichTextLabel { CustomMinimumSize = new Vector2(0, 120), BbcodeEnabled = true, ScrollActive = true };
-        root.AddChild(_story);
+        _lab = new ScrollContainer { Name = "Lab", SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        page.AddChild(_lab);
+        var panel = new VBoxContainer { Name = "Checks", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        panel.AddThemeConstantOverride("separation", 8);
+        _lab.AddChild(panel);
+        _probe = ButtonAt(panel, "Probe", "Ejecutar comprobaciones locales de solo lectura", RunProbes);
+        for (int i = 0; i < _choices.Length; i++)
+        {
+            _results[i] = new Label { Name = $"Result{i}", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            panel.AddChild(_results[i]);
+            _choices[i] = new OptionButton { Name = $"Choice{i}" };
+            _choices[i].AddItem("Clasifica el resultado…", 0);
+            _choices[i].AddItem("Operativo para esta prueba", (int)Diagnostics.State.Ready);
+            _choices[i].AddItem("No encontrado en PATH (no sé si está instalado)", (int)Diagnostics.State.NotFound);
+            _choices[i].AddItem("El ejecutable responde, pero falta un componente", (int)Diagnostics.State.Incomplete);
+            _choices[i].AddItem("El ejecutable existe, pero la comprobación falló", (int)Diagnostics.State.Failed);
+            panel.AddChild(_choices[i]);
+        }
+        _notes = new TextEdit { Name = "Notes", PlaceholderText = "Con tus palabras: ¿qué funciona, qué falta o qué no puedes concluir todavía? ¿Cuál sería tu siguiente acción?",
+            CustomMinimumSize = new Vector2(0, 88), WrapMode = TextEdit.LineWrappingMode.Boundary };
+        panel.AddChild(_notes);
+        _assess = ButtonAt(panel, "Assess", "Comprobar conclusiones y guardar la bitácora", Assess);
+        _feedback = new Label { Name = "Feedback", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        page.AddChild(_feedback);
+        _finish = ButtonAt(page, "Finish", "Revelar la pista del artefacto 002", () => Advance(Stage.Clue));
+        LoadProgress();
+        Render();
+    }
 
-        _artifact = new Button { Text = "Extraer memoria de la piedra" };
-        _artifact.Pressed += () => { _stage = Stage.Lesson; Save(); Render(); };
-        root.AddChild(_artifact);
+    private static Button ButtonAt(Node parent, string name, string text, Action onClick)
+    {
+        var button = new Button { Name = name, Text = text };
+        button.Pressed += onClick;
+        parent.AddChild(button);
+        return button;
+    }
 
-        _lesson = new Button { Text = "Continuar al ejercicio de demostración" };
-        _lesson.Pressed += () => { _stage = Stage.Practice; Save(); Render(); };
-        root.AddChild(_lesson);
-
-        _answer = new LineEdit { PlaceholderText = "Comando para consultar la versión de Python" };
-        root.AddChild(_answer);
-
-        _practice = new Button { Text = "Comprobar respuesta" };
-        _practice.Pressed += OnPractice;
-        root.AddChild(_practice);
-
-        _finish = new Button { Text = "Revelar pista siguiente (solo demo)" };
-        _finish.Pressed += () => { _stage = Stage.Clue; Save(); Render(); };
-        root.AddChild(_finish);
-
-        Load();
+    private void Advance(Stage stage)
+    {
+        bool valid = (_stage, stage) switch
+        {
+            (Stage.Explore, Stage.Lesson) => _inspected.Contains("stone"),
+            (Stage.Lesson, Stage.Practice) => true,
+            (Stage.Complete, Stage.Clue) => FileAccess.FileExists(Evidence),
+            _ => false
+        };
+        if (!valid) return;
+        _stage = stage;
+        _feedback.Text = "";
+        SaveProgress();
         Render();
     }
 
     private void InspectObject(string id)
     {
+        if (_stage != Stage.Explore) return;
         _inspected.Add(id);
-        if (id == "stone" && _stage == Stage.Explore)
+        _story.Text = id switch
         {
-            _story.Text = "[b]Piedra vitrificada[/b]\nUn patrón imposible recorre su superficie. ECO: «Puedo extraer el fragmento 001. Contiene únicamente su propia lección y referencias a los fragmentos adyacentes».";
-        }
-        else
-        {
-            _story.Text = id switch
-            {
-                "ship" => "[b]Fuselaje[/b]\nEl casco conserva restos de sistemas de navegación. ECO: «Sin un diagnóstico no sabremos qué puede recuperarse».",
-                "terminal" => "[b]Terminal portátil[/b]\nLa pantalla parpadea. Conserva un intérprete y un entorno de laboratorio, pero su configuración está dañada.",
-                "tree" => "[b]Árbol caído[/b]\nSus raíces apuntan hacia el norte. Por ahora no sabes qué significan.",
-                "stone" => "[b]Piedra vitrificada[/b]\nEl fragmento ya ha sido leído. Su siguiente pista sigue bloqueada hasta superar la misión.",
-                _ => "No hay nada más que examinar."
-            };
-        }
-        Save();
-        RenderButtons();
+            "stone" => "[b]Piedra vitrificada[/b]\nECO: «Aquí está el fragmento 001. Antes de reparar el terminal, vamos a medir qué funciona».",
+            "ship" => "[b]Fuselaje[/b]\nECO: «No cambies nada todavía. Un diagnóstico nos dirá qué podemos recuperar».",
+            "terminal" => "[b]Terminal portátil[/b]\nTres subsistemas figuran en el registro: servicios, datos y automatización.",
+            "tree" => "[b]Árbol caído[/b]\nSus raíces apuntan hacia el norte. Todavía no sabes adónde conducen.",
+            _ => "No hay nada más que examinar."
+        };
+        _artifact.Visible = _inspected.Contains("stone");
+        SaveProgress();
     }
 
-    private void OnPractice()
+    private async void RunProbes()
     {
-        var a = _answer.Text.Trim().ToLowerInvariant();
-        if (a == "python --version" || a == "python3 --version" || a == "py --version")
+        if (_stage != Stage.Practice || _busy) return;
+        _busy = true;
+        _readings = null;
+        _feedback.Text = "ECO: comprobando el equipo. No se instalará nada ni se abrirá ninguna conexión externa.";
+        Render();
+        Diagnostics.Result[]? readings = null;
+        try { readings = await Diagnostics.RunAsync(); }
+        catch (Exception ex) { GD.PushWarning("Diagnóstico local interrumpido: " + ex.GetType().Name); }
+        if (_exiting) return;
+        _readings = readings;
+        for (int i = 0; i < _choices.Length; i++) _choices[i].Select(0);
+        _busy = false;
+        _feedback.Text = readings is null ? "No se pudo completar la comprobación. Puedes reintentarlo." :
+            "Las salidas están resumidas. Elige la conclusión que respaldan, no la que esperabas obtener.";
+        Render();
+    }
+
+    private void Assess()
+    {
+        if (_stage != Stage.Practice || _readings is null || _busy) return;
+        var mismatch = Enumerable.Range(0, _readings.Length)
+            .Where(i => _choices[i].GetSelectedId() != (int)_readings[i].Status)
+            .Select(i => _readings[i].Tool).ToArray();
+        if (mismatch.Length != 0)
         {
-            _stage = Stage.Complete;
-            Save();
-            Render();
+            _feedback.Text = "ECO: vuelve a contrastar la salida y tu conclusión en " + string.Join(", ", mismatch) + ".";
+            return;
         }
-        else
+        var notes = _notes.Text.Trim();
+        if (notes.Length < 30 || notes.Length > 3000)
         {
-            _status.Text = "Prueba de interfaz: respuesta incorrecta. Pista: prueba la opción --version.";
+            _feedback.Text = "Añade una conclusión y un siguiente paso (entre 30 y 3000 caracteres). No incluyas contraseñas.";
+            return;
         }
+        if (DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("user://diagnostics")) != Error.Ok)
+        {
+            _feedback.Text = "No se pudo crear la carpeta de la bitácora. La pista sigue bloqueada.";
+            return;
+        }
+        using (var file = FileAccess.Open(Evidence, FileAccess.ModeFlags.Write))
+        {
+            if (file is null)
+            {
+                _feedback.Text = "No se pudo guardar la bitácora. La pista sigue bloqueada.";
+                return;
+            }
+            file.StoreString("# Inventario del terminal · FDE Game · Día 1\n\n" +
+                $"Observaciones locales del {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm} UTC. Salida resumida; sin rutas de instalación.\n\n" +
+                string.Join("\n", _readings.Select(r => $"## {r.Tool}\n\n- Comprobación: `{r.Command}`\n- Observación: {r.Output}\n- Qué haría después: {r.Next}\n")) +
+                "\n## Conclusión del jugador (sin revisión semántica)\n\n" + notes + "\n");
+            file.Flush();
+            if (file.GetError() != Error.Ok)
+            {
+                _feedback.Text = "No se pudo escribir la bitácora completa. La pista sigue bloqueada.";
+                return;
+            }
+        }
+        _stage = Stage.Complete;
+        _feedback.Text = "";
+        SaveProgress();
+        Render();
     }
 
     private void Render()
     {
-        _scene.QueueRedraw();
         _status.Text = _stage switch
         {
             Stage.Explore => "Prólogo · Explora los objetos del escenario",
-            Stage.Lesson => "Fragmento 001 · Diagnóstico de C#, SQL y Python (muestra)",
-            Stage.Practice => "Laboratorio · Pregunta de interfaz (no evaluación real)",
-            Stage.Complete => "Pregunta acertada · El dominio completo NO está certificado",
-            _ => "Pista de demostración desbloqueada · Misión 002 pendiente"
+            Stage.Lesson => "Fragmento 001 · Diagnóstico de C#, SQL y Python",
+            Stage.Practice => "Laboratorio 01 · Diagnostica el terminal y registra evidencias",
+            Stage.Complete => "Fragmento 001 · Comprobaciones y clasificación completadas",
+            _ => "Pista 002 desbloqueada · La misión siguiente todavía no está disponible"
         };
+        _story.CustomMinimumSize = new Vector2(0, _stage == Stage.Practice ? 76 : 108);
+        _story.SizeFlagsVertical = _stage == Stage.Lesson ? SizeFlags.ExpandFill : SizeFlags.Fill;
         _story.Text = _stage switch
         {
             Stage.Explore => "[b]La Tierra. Una época imposible.[/b]\nLa nave ha caído. ECO: «No recuerdo el camino de vuelta. Inspecciona los restos y busca la piedra negra».",
-            Stage.Lesson => "[b]Lección de muestra[/b]\nC# y .NET permiten crear servicios y aplicaciones. SQL permite consultar datos. Python permite ejecutar programas y experimentos.\n\nEjemplos: dotnet --info, python --version y diagnóstico de disponibilidad de un cliente SQL.\n\n[b]Esta muestra no sustituye la lección completa del roadmap.[/b]",
-            Stage.Practice => "Escribe un comando válido para consultar la versión de Python. La versión completa requerirá ejecutar comandos, diagnosticar C#, SQL y Python y justificar resultados.",
-            Stage.Complete => "Has contestado una pregunta de demostración. En el producto final no se desbloqueará la siguiente pista sin acreditar el dominio del módulo completo.",
-            _ => "[b]Pista al siguiente artefacto[/b]\nSigue las raíces del árbol caído junto al cráter. Allí aguarda el fragmento 002. El contenido de ese fragmento permanece oculto."
+            Stage.Lesson => LessonText,
+            Stage.Practice => "[b]ECO necesita un diagnóstico, no una instalación.[/b]\nEjecuta los comandos fijos en este equipo, clasifica las tres salidas y explica qué harías después. El texto se guarda solo en tu equipo.",
+            Stage.Complete => "[b]Bitácora de diagnóstico guardada.[/b]\nArchivo: " + ProjectSettings.GlobalizePath(Evidence) +
+                "\nSe verificó la clasificación de las tres salidas; tu explicación se conserva para revisión.",
+            _ => "[b]ECO: «La piedra solo señala el camino».[/b]\nSigue las raíces del árbol caído junto al cráter. Allí aguarda el fragmento 002, cuyo contenido sigue oculto."
         };
-        RenderButtons();
-    }
-
-    private void RenderButtons()
-    {
+        _scene.Visible = _stage == Stage.Explore;
+        _reset.Disabled = _busy;
         _artifact.Visible = _stage == Stage.Explore && _inspected.Contains("stone");
         _lesson.Visible = _stage == Stage.Lesson;
-        _answer.Visible = _stage == Stage.Practice;
-        _practice.Visible = _stage == Stage.Practice;
+        _lab.Visible = _stage == Stage.Practice;
+        _probe.Disabled = _busy;
+        _assess.Visible = _notes.Visible = _readings is not null;
+        for (int i = 0; i < _choices.Length; i++)
+        {
+            _choices[i].Visible = _results[i].Visible = _readings is not null;
+            if (_readings is not null) _results[i].Text = _readings[i].Tool + "  ·  " + _readings[i].Output;
+        }
         _finish.Visible = _stage == Stage.Complete;
     }
 
-    private void Save()
+    private const string LessonText =
+        "[b]La piedra de diagnóstico[/b]\nECO: «Tres subsistemas. Antes de reparar, identifica qué herramienta puede responder y qué demuestra esa respuesta».\n\n" +
+        "[b]C# y .NET[/b] · C# es el lenguaje. Un runtime ejecuta un programa ya construido; el SDK permite compilarlo. `dotnet --list-sdks` lista los SDK. Una lista vacía con el comando funcionando no es lo mismo que «comando no encontrado».\n\n" +
+        "[b]SQL y SQLite[/b] · SQL es el lenguaje de consulta, no el motor. Los clientes envían consultas a un motor. En este laboratorio, SQLite ejecuta un SELECT en memoria. Si responde 42, funciona esa consulta local, no una conexión a SQL Server.\n\n" +
+        "[b]Python[/b] · El intérprete ejecuta los scripts. `python3 --version` o `py -3 --version` indica qué versión lanza esa terminal; no garantiza que estén instalados los paquetes del proyecto.\n\n" +
+        "[b]Cómo distinguir fallos[/b] · Si el comando no se encuentra, revisa PATH o si falta la instalación. Si abre pero falta el SDK, no confundas un componente ausente con una ruta incorrecta. Si el comando arranca y falla, conserva el error y comprueba su código de salida. No instales nada antes de saber qué falta.";
+
+    private void SaveProgress()
     {
         var cfg = new ConfigFile();
         cfg.SetValue("progress", "stage", (int)_stage);
         cfg.SetValue("progress", "inspected", new Godot.Collections.Array<string>(_inspected));
-        cfg.Save(SavePath);
+        if (cfg.Save(SavePath) != Error.Ok) _feedback.Text = "No se pudo guardar el progreso.";
     }
 
-    private void Load()
+    private void LoadProgress()
     {
         var cfg = new ConfigFile();
         if (cfg.Load(SavePath) != Error.Ok) return;
         var stage = (int)cfg.GetValue("progress", "stage", 0);
         _stage = (Stage)Math.Clamp(stage, 0, (int)Stage.Clue);
-        var objects = cfg.GetValue("progress", "inspected", new Godot.Collections.Array<string>()).AsGodotArray<string>();
-        foreach (var obj in objects) _inspected.Add(obj);
+        if (_stage >= Stage.Complete && !FileAccess.FileExists(Evidence)) _stage = Stage.Practice;
+        foreach (var obj in cfg.GetValue("progress", "inspected", new Godot.Collections.Array<string>()).AsGodotArray<string>())
+            _inspected.Add(obj);
     }
 
-    private void ResetDemo()
+    private void ResetPilot()
     {
+        if (_busy) return;
         _stage = Stage.Explore;
         _inspected.Clear();
-        _answer.Text = "";
-        Save();
+        _readings = null;
+        _notes.Text = "";
+        _feedback.Text = "";
+        SaveProgress();
         Render();
     }
-}
 
-public partial class CrashScene : Control
-{
-    [Signal] public delegate void ObjectSelectedEventHandler(string objectId);
-
-    private readonly (string Id, Vector2 Position, float Radius)[] _hotspots =
-    {
-        ("ship", new Vector2(0.28f, 0.62f), 0.13f),
-        ("terminal", new Vector2(0.53f, 0.79f), 0.075f),
-        ("stone", new Vector2(0.75f, 0.73f), 0.075f),
-        ("tree", new Vector2(0.88f, 0.43f), 0.10f)
-    };
-    private string _hover = "";
-
-    public override void _GuiInput(InputEvent e)
-    {
-        if (e is InputEventMouseMotion motion)
-        {
-            _hover = Hit(motion.Position);
-            MouseDefaultCursorShape = _hover.Length > 0 ? CursorShape.PointingHand : CursorShape.Arrow;
-            QueueRedraw();
-        }
-        if (e is InputEventMouseButton click && click.Pressed && click.ButtonIndex == MouseButton.Left)
-        {
-            var id = Hit(click.Position);
-            if (id.Length > 0) EmitSignal(SignalName.ObjectSelected, id);
-        }
-    }
-
-    private string Hit(Vector2 pos)
-    {
-        var normalized = new Vector2(pos.X / Math.Max(Size.X, 1), pos.Y / Math.Max(Size.Y, 1));
-        foreach (var h in _hotspots)
-            if (normalized.DistanceTo(h.Position) < h.Radius) return h.Id;
-        return "";
-    }
-
-    public override void _Draw()
-    {
-        var s = Size;
-        DrawRect(new Rect2(Vector2.Zero, s), new Color("#172a39"));
-        DrawRect(new Rect2(0, s.Y * 0.64f, s.X, s.Y * 0.36f), new Color("#344b43"));
-        DrawCircle(new Vector2(s.X * 0.80f, s.Y * 0.19f), s.Y * 0.09f, new Color("#e8bf7b"));
-        DrawLine(new Vector2(0, s.Y * 0.64f), new Vector2(s.X, s.Y * 0.64f), new Color("#678477"), 3);
-
-        // Silueta de la nave, terminal y artefacto; arte temporal vectorial.
-        DrawColoredPolygon(new Vector2[] {
-            new(s.X * 0.10f, s.Y * 0.66f), new(s.X * 0.26f, s.Y * 0.39f),
-            new(s.X * 0.41f, s.Y * 0.64f), new(s.X * 0.32f, s.Y * 0.75f)
-        }, new Color("#8599a5"));
-        DrawLine(new Vector2(s.X * 0.22f, s.Y * 0.45f), new Vector2(s.X * 0.36f, s.Y * 0.66f), new Color("#e9a364"), 6);
-        DrawRect(new Rect2(s.X * 0.49f, s.Y * 0.72f, s.X * 0.085f, s.Y * 0.10f), new Color("#b5c5ce"));
-        DrawRect(new Rect2(s.X * 0.50f, s.Y * 0.735f, s.X * 0.065f, s.Y * 0.055f), new Color("#48b9b2"));
-        DrawColoredPolygon(new Vector2[] {
-            new(s.X * 0.72f, s.Y * 0.80f), new(s.X * 0.73f, s.Y * 0.68f),
-            new(s.X * 0.78f, s.Y * 0.65f), new(s.X * 0.80f, s.Y * 0.79f)
-        }, new Color("#4c3f64"));
-        DrawCircle(new Vector2(s.X * 0.76f, s.Y * 0.72f), s.Y * 0.022f, new Color("#6fe4d2"));
-        DrawLine(new Vector2(s.X * 0.88f, s.Y * 0.63f), new Vector2(s.X * 0.88f, s.Y * 0.18f), new Color("#675544"), 13);
-        DrawCircle(new Vector2(s.X * 0.88f, s.Y * 0.24f), s.Y * 0.14f, new Color("#35594b"));
-
-        foreach (var h in _hotspots)
-        {
-            var p = new Vector2(h.Position.X * s.X, h.Position.Y * s.Y);
-            DrawArc(p, 14, 0, Mathf.Tau, 28, h.Id == _hover ? new Color("#f7d58b") : new Color("#9fe4d7"), 2);
-            if (h.Id == _hover)
-                DrawString(ThemeDB.FallbackFont, p + new Vector2(20, -14), h.Id, HorizontalAlignment.Left, -1, 16, Colors.White);
-        }
-    }
+    public override void _ExitTree() => _exiting = true;
 }
