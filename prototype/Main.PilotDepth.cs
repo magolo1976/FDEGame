@@ -50,13 +50,16 @@ public partial class Main
 
         _portfolioReview = ButtonAt(page, "PortfolioReview", "Preparar portfolio y LinkedIn · ciclo 01", OpenPortfolio);
         _portfolio = new AcceptDialog { Name = "PortfolioDialog", Title = "Portfolio profesional · Ciclo 01", OkButtonText = "Cerrar",
-            MinSize = new Vector2I(760, 550), Exclusive = true };
+            MinSize = new Vector2I(760, 420), Exclusive = true };
         AddChild(_portfolio);
-        var editor = new VBoxContainer { CustomMinimumSize = new Vector2(740, 510) };
-        _portfolio.AddChild(editor);
+        var scroller = new ScrollContainer { CustomMinimumSize = new Vector2(730, 390),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        _portfolio.AddChild(scroller);
+        var editor = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        scroller.AddChild(editor);
         editor.AddChild(new Label { Text = "Borradores locales. Incluye solo contenido que quieras compartir. El juego no publica ni verifica el enlace.",
             AutowrapMode = TextServer.AutowrapMode.WordSmart });
-        var tabs = new TabContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        var tabs = new TabContainer { CustomMinimumSize = new Vector2(0, 320) };
         editor.AddChild(tabs);
         _spanish = new TextEdit { Name = "PortfolioSpanish", WrapMode = TextEdit.LineWrappingMode.Boundary };
         _english = new TextEdit { Name = "PortfolioEnglish", WrapMode = TextEdit.LineWrappingMode.Boundary };
@@ -67,6 +70,7 @@ public partial class Main
         ButtonAt(editor, "PortfolioSave", "Guardar los dos borradores en la carpeta local", SavePortfolio);
         _portfolioStatus = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         editor.AddChild(_portfolioStatus);
+        editor.MoveChild(tabs, -1);
     }
 
     private void RenderAdventure()
@@ -225,7 +229,7 @@ public partial class Main
         _english.Text = DraftOrTemplate(Path.Combine(dir, "semana-01-en.md"), "en");
         _portfolioLink.Text = "";
         _portfolioStatus.Text = "No se incluyen tus archivos, salidas ni notas de la bitácora privada.";
-        _portfolio.PopupCenteredRatio(.83f);
+        _portfolio.PopupCentered(new Vector2I(920, 550));
     }
 
     private static string DraftOrTemplate(string path, string language)
