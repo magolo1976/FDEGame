@@ -7,7 +7,7 @@ using System.Linq;
 public partial class Main : Control
 {
     private enum Stage { Explore, Lesson, Practice, Complete, Clue, Final }
-    private const string SavePath = "user://fdegame_week_01.cfg";
+    private const string SavePath = "user://fdegame_week_01_v2.cfg";
     private string Evidence => $"user://pilot-runs/{_runId}/evidence/day-01.md";
     private readonly HashSet<string> _inspected = new();
     private readonly OptionButton[] _choices = new OptionButton[3];
@@ -80,6 +80,7 @@ public partial class Main : Control
         page.AddChild(_feedback);
         _finish = ButtonAt(page, "Finish", "Revelar la pista del artefacto 002", () => Advance(Stage.Clue));
         BuildWeek(page);
+        BuildPilotDepth(page);
         LoadProgress();
         Render();
     }
@@ -96,7 +97,7 @@ public partial class Main : Control
     {
         bool valid = (_stage, stage) switch
         {
-            (Stage.Explore, Stage.Lesson) => _inspected.Contains("stone"),
+            (Stage.Explore, Stage.Lesson) => _worldReady && _inspected.Contains("stone"),
             (Stage.Lesson, Stage.Practice) => true,
             (Stage.Complete, Stage.Clue) => FileAccess.FileExists(Evidence),
             _ => false
@@ -109,27 +110,7 @@ public partial class Main : Control
         Render();
     }
 
-    private void InspectObject(string id)
-    {
-        if (_stage != Stage.Explore) return;
-        if (_day > 1)
-        {
-            if (id == "stone") OpenWeekFragment();
-            else _feedback.Text = "ECO: la señal más fuerte viene del objeto marcado con un anillo.";
-            return;
-        }
-        _inspected.Add(id);
-        _story.Text = id switch
-        {
-            "stone" => "[b]Piedra vitrificada[/b]\nECO: «Aquí está el fragmento 001. Antes de reparar el terminal, vamos a medir qué funciona».",
-            "ship" => "[b]Fuselaje[/b]\nECO: «No cambies nada todavía. Un diagnóstico nos dirá qué podemos recuperar».",
-            "terminal" => "[b]Terminal portátil[/b]\nTres subsistemas figuran en el registro: servicios, datos y automatización.",
-            "tree" => "[b]Árbol caído[/b]\nSus raíces apuntan hacia el norte. Todavía no sabes adónde conducen.",
-            _ => "No hay nada más que examinar."
-        };
-        _artifact.Visible = _inspected.Contains("stone");
-        SaveProgress();
-    }
+    private void InspectObject(string id) => ExploreWorld(id);
 
     private async void RunProbes()
     {
@@ -161,6 +142,7 @@ public partial class Main : Control
             _feedback.Text = "ECO: vuelve a contrastar la salida y tu conclusión en " + string.Join(", ", mismatch) + ".";
             return;
         }
+        if (!MasteryGate()) return;
         var notes = _notes.Text.Trim();
         if (notes.Length < 30 || notes.Length > 3000)
         {
@@ -182,7 +164,8 @@ public partial class Main : Control
             file.StoreString("# Inventario del terminal · FDE Game · Día 1\n\n" +
                 $"Observaciones locales del {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm} UTC. Salida resumida; sin rutas de instalación.\n\n" +
                 string.Join("\n", _readings.Select(r => $"## {r.Tool}\n\n- Comprobación: `{r.Command}`\n- Observación: {r.Output}\n- Qué haría después: {r.Next}\n")) +
-                "\n## Conclusión del jugador (sin revisión semántica)\n\n" + notes + "\n");
+                "\n" + MasteryEvidence() +
+                "## Conclusión del jugador (sin revisión semántica)\n\n" + notes + "\n");
             file.Flush();
             if (file.GetError() != Error.Ok)
             {
@@ -210,6 +193,9 @@ public partial class Main : Control
         RenderWeekChrome();
         _scene.Day = _day;
         _scene.ActiveHotspots = _stage == Stage.Explore;
+        RenderAdventure();
+        RenderMastery();
+        _portfolioReview.Visible = HasFullCycleEvidence();
         if (_day > 1)
         {
             _story.Hide(); _artifact.Hide(); _lesson.Hide(); _lab.Hide(); _finish.Hide();
@@ -233,12 +219,12 @@ public partial class Main : Control
             Stage.Lesson => LessonText,
             Stage.Practice => "[b]ECO necesita un diagnóstico, no una instalación.[/b]\nEjecuta los comandos fijos en este equipo, clasifica las tres salidas y explica qué harías después. El texto se guarda solo en tu equipo.",
             Stage.Complete => "[b]Bitácora de diagnóstico guardada.[/b]\nArchivo: " + ProjectSettings.GlobalizePath(Evidence) +
-                "\nSe verificó la clasificación de las tres salidas; tu explicación se conserva para revisión.",
+                "\n" + World.RestoredDialogue + "\nSe verificó la clasificación y dos casos nuevos; tu explicación se conserva para revisión.",
             _ => "[b]ECO: «La piedra solo señala el camino».[/b]\nSigue las raíces del árbol caído junto al cráter. Allí aguarda el fragmento 002, cuyo contenido sigue oculto."
         };
-        _scene.Visible = _stage == Stage.Explore;
+        _scene.Visible = _stage is Stage.Explore or Stage.Complete;
         _reset.Disabled = _busy;
-        _artifact.Visible = _stage == Stage.Explore && _inspected.Contains("stone");
+        _artifact.Visible = _stage == Stage.Explore && _worldReady && _inspected.Contains("stone");
         _lesson.Visible = _stage == Stage.Lesson;
         _lab.Visible = _stage == Stage.Practice;
         _probe.Disabled = _busy;
@@ -251,8 +237,7 @@ public partial class Main : Control
         _finish.Visible = _stage == Stage.Complete;
         _weekNext.Visible = _stage == Stage.Clue;
         _weekNext.Text = "Seguir las raíces · Día 2";
-        _weekArtifact.Visible = _stage == Stage.Explore;
-        _weekArtifact.Text = "Inspeccionar la piedra";
+        _weekArtifact.Visible = false;
         RenderVoice();
     }
 
@@ -272,6 +257,7 @@ public partial class Main : Control
         cfg.SetValue("progress", "lab_done", _weekLabDone);
         cfg.SetValue("progress", "history", new Godot.Collections.Array<string>(_history));
         cfg.SetValue("progress", "inspected", new Godot.Collections.Array<string>(_inspected));
+        SavePilotDepth(cfg);
         if (cfg.Save(SavePath) != Error.Ok) _feedback.Text = "No se pudo guardar el progreso.";
     }
 
@@ -297,6 +283,7 @@ public partial class Main : Control
         {
             _stage = Stage.Practice; _weekLabDone = false;
         }
+        LoadPilotDepth(cfg);
         if (_day > 1 && _stage == Stage.Practice && !_weekLabDone) OpenWeekLab();
         foreach (var obj in cfg.GetValue("progress", "inspected", new Godot.Collections.Array<string>()).AsGodotArray<string>())
             _inspected.Add(obj);
@@ -319,6 +306,7 @@ public partial class Main : Control
         _readings = null;
         _notes.Text = "";
         _feedback.Text = "";
+        ResetPilotDepth();
         SaveProgress();
         Render();
     }

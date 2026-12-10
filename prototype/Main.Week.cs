@@ -96,17 +96,17 @@ public partial class Main
     private void RenderWeekMission()
     {
         _status.Text = _stage == Stage.Final ? "SEMANA 1 COMPLETADA · EL TERMINAL DE LOS ECOS" : $"DÍA {_day:00}  /  {Titles[_day - 1]}";
-        _scene.Visible = _stage is Stage.Explore or Stage.Final;
-        _weekArtifact.Visible = _stage == Stage.Explore;
+        _scene.Visible = _stage is Stage.Explore or Stage.Complete or Stage.Final;
+        _weekArtifact.Visible = _stage == Stage.Explore && _worldReady;
         _weekArtifact.Text = "Examinar el artefacto";
         _weekStory.Visible = _stage != Stage.Practice;
-        _weekStory.SizeFlagsVertical = _stage == Stage.Explore || _stage == Stage.Final ? SizeFlags.Fill : SizeFlags.ExpandFill;
+        _weekStory.SizeFlagsVertical = _stage is Stage.Explore or Stage.Complete or Stage.Final ? SizeFlags.Fill : SizeFlags.ExpandFill;
         _weekStory.CustomMinimumSize = new Vector2(0, _stage == Stage.Final ? 102 : 68);
         _weekStory.Text = _stage switch
         {
             Stage.Explore => Spec.Intro,
             Stage.Lesson => Spec.Objective + "\n\n" + Spec.Lesson,
-            Stage.Complete => "ECO: «El ejercicio y la evidencia están registrados. La siguiente señal ya puede leerse»." +
+            Stage.Complete => World.RestoredDialogue +
                 "\n\nBitácora: evidence/day-" + _day.ToString("00") + ".md",
             Stage.Clue => Spec.Clue,
             Stage.Final => "Los siete fragmentos han devuelto al terminal su capacidad de diagnóstico.\n\n" +
@@ -165,7 +165,7 @@ public partial class Main
 
     private void OpenWeekFragment()
     {
-        if (_day < 2 || _stage != Stage.Explore) return;
+        if (_day < 2 || _stage != Stage.Explore || !_worldReady) return;
         _stage = Stage.Lesson;
         _feedback.Text = "";
         SaveProgress();
@@ -255,6 +255,7 @@ public partial class Main
     {
         if (_day < 2 || _stage != Stage.Practice || _weekBusy) return;
         if (!_weekLabDone) { _feedback.Text = "Resuelve la práctica antes de guardar la bitácora."; return; }
+        if (!MasteryGate()) return;
         string own = _weekNotes.Text.Trim();
         if (own.Length < 30 || own.Length > 3000)
         {
@@ -268,7 +269,7 @@ public partial class Main
             string path = ProjectSettings.GlobalizePath(EvidenceFor(_day));
             string temp = path + ".tmp";
             System.IO.File.WriteAllText(temp, $"# Día {_day}: {Spec.Title}\n\n{Spec.Objective}\n\nPráctica verificada por el laboratorio.\n\n" +
-                "## Salidas del laboratorio\n\n" + string.Join("\n\n", _history) +
+                MasteryEvidence() + "## Salidas del laboratorio\n\n" + string.Join("\n\n", _history) +
                 "\n\n## Explicación del jugador (sin revisión semántica)\n\n" + own + "\n");
             System.IO.File.Move(temp, path, true);
             _stage = Stage.Complete;
@@ -315,6 +316,7 @@ public partial class Main
         _weekNotes.Clear();
         _weekInput.Clear();
         _feedback.Text = "";
+        ResetPilotDepth();
         SaveProgress();
         Render();
         return true;
@@ -325,6 +327,8 @@ public partial class Main
         { "day", _day }, { "stage", _stage.ToString() },
         { "lab_done", _day == 1 ? _stage >= Stage.Complete : _weekLabDone },
         { "busy", _weekBusy || _busy }, { "lab_busy", _weekBusy || _busy },
+        { "world_ready", _worldReady }, { "world_restored", WorldRestored },
+        { "mastery_variant", _masteryVariant }, { "mastery_passed", _masteryPassed.Count },
         { "lab_output", _history.Count == 0 ? "" : _history[^1] }, { "evidence_root", System.IO.Path.Combine(LabRoot(), "evidence") }
     };
 

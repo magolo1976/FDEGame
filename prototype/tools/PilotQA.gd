@@ -11,6 +11,11 @@ const NOTES := {
     6: "Reproduje el subsistema en una copia limpia siguiendo el README, ejecuté las pruebas y guardé la evidencia. La copia no depende de la carpeta de trabajo original.",
     7: "Observé primero el fallo, recuperé la configuración faltante y confirmé la reparación con pruebas en la copia. Registré el resultado y sus límites antes de declarar el terminal recuperado."
 }
+# Indices are from the authored test fixtures, not from the game snapshot.
+const ANSWERS := {
+    1: [2, 0, 3], 2: [1, 3, 0], 3: [3, 1, 2], 4: [0, 2, 1],
+    5: [2, 3, 0], 6: [1, 0, 3], 7: [3, 2, 1]
+}
 const ROUTES := {
     2: ["encontrar telemetria.log", ["cat /fuselaje/sensores/telemetria.log", "está ocupado", false],
         "ps", "liberar eco-telemetria", "cat /fuselaje/sensores/telemetria.log", "cd /cabina",
@@ -38,6 +43,7 @@ var failures := 0
 var scene: PackedScene
 var game: Node
 var capture_enabled := false
+var capture_restored := false
 var captures: Dictionary = {}
 
 func _initialize() -> void:
@@ -121,21 +127,157 @@ func resources() -> bool:
             "Día %d tiene narración ECO reproducible" % day) and ready
     return ready
 
-func screenshot(day: int) -> void:
-    if not capture_enabled:
+func screenshot(day: int, state_suffix: String = "", track: bool = true) -> void:
+    if not capture_enabled or (state_suffix == "-restaurado" and not capture_restored):
         return
     await process_frame
     await RenderingServer.frame_post_draw
     var frame := root.get_texture().get_image()
-    var path := "user://fde-week/day%02d.png" % day
+    var path := "user://fde-week/day%02d%s.png" % [day, state_suffix]
     if not require(frame != null and not frame.is_empty(), "Godot renderiza el día %d" % day):
         return
     if not require(frame.save_png(path) == OK, "Guarda PNG del día %d" % day):
         return
-    var digest := FileAccess.get_sha256(path)
-    require(not captures.has(digest), "Composición diferenciada del día %d" % day)
-    captures[digest] = day
+    if track:
+        var digest := FileAccess.get_sha256(path)
+        require(not captures.has(digest), "Composición diferenciada del día %d" % day)
+        captures[digest] = day
     print("CAPTURA_REAL: ", ProjectSettings.globalize_path(path))
+
+func press_available(name: String) -> bool:
+    var button := control(name) as BaseButton
+    if not require(button != null and button.is_visible_in_tree() and not button.disabled,
+        "Acción del jugador disponible: " + name):
+        return false
+    return press(name)
+
+func world(day: int) -> bool:
+    var artifact_name := "Artifact" if day == 1 else "WeekArtifact"
+    require(not bool(snapshot().get("world_ready", true)), "Día %d comienza sin artefacto resuelto" % day)
+    # Guard the progression rather than relying solely on hidden buttons.
+    if not press(artifact_name):
+        return false
+    await process_frame
+    if not expect(day, "Explore", "La lección está bloqueada antes de usar el objeto"):
+        return false
+    # The scene can be inspected directly, but a hotspot does not bypass the inventory.
+    var map := control("Crash") as Control
+    if not require(map != null, "Existe escenario interactivo del día %d" % day):
+        return false
+    var click := InputEventMouseButton.new()
+    click.button_index = MOUSE_BUTTON_LEFT
+    click.pressed = true
+    click.position = map.size * Vector2(0.75, 0.68)
+    map.call("_GuiInput", click)
+    await process_frame
+    require(at(day, "Explore") and not bool(snapshot().get("world_ready", true)),
+        "Pulsar el punto del artefacto no omite los pasos del mundo")
+    if not press("WorldUse"):
+        return false
+    await process_frame
+    require(at(day, "Explore") and not bool(snapshot().get("world_ready", true)),
+        "No se puede usar un objeto que no se ha recogido")
+    for action in ["WorldSource", "WorldCollect", "WorldInventory", "WorldUse"]:
+        if not press_available(action):
+            return false
+        await process_frame
+        if action != "WorldUse":
+            require(not bool(snapshot().get("world_ready", true)), action + " no abre todavía el fragmento")
+    require(bool(snapshot().get("world_ready", false)), "Usar el objeto del inventario resuelve el obstáculo del día %d" % day)
+    return at(day, "Explore") and bool(snapshot().get("world_ready", false))
+
+func mastery(day: int) -> bool:
+    var chooser := control("MasteryChoice") as OptionButton
+    var submit := control("MasterySubmit") as BaseButton
+    if not require(chooser != null and submit != null and ANSWERS.has(day) and chooser.is_visible_in_tree(),
+        "Consolidación accesible después de la práctica del día %d" % day):
+        return false
+    var seen: Array[int] = []
+    for expected in range(2):
+        var state := snapshot()
+        var variant := int(state.get("mastery_variant", -1))
+        var answers: Array = ANSWERS[day]
+        if not require(variant >= 0 and variant < answers.size() and not seen.has(variant),
+            "Día %d propone una variante inédita (%d)" % [day, variant]):
+            return false
+        seen.append(variant)
+        var correct := int(answers[variant]) + 1
+        if not require(correct > 0 and correct < chooser.item_count and chooser.item_count >= 3, "Opciones de la variante"):
+            return false
+        if expected == 0:
+            chooser.select(2 if correct == 1 else 1)
+            submit.pressed.emit()
+            await process_frame
+            require(int(snapshot().get("mastery_passed", -1)) == 0 and at(day, "Practice"),
+                "Una opción errónea no acredita comprensión")
+            # A wrong answer may keep this question or rotate it; use the authored fixture.
+            variant = int(snapshot().get("mastery_variant", -1))
+            if variant >= 0 and variant < answers.size():
+                seen[0] = variant
+                correct = int(answers[variant]) + 1
+        chooser.select(correct)
+        submit.pressed.emit()
+        await process_frame
+        if not require(int(snapshot().get("mastery_passed", -1)) == expected + 1,
+            "Se acredita la variante %d del día %d" % [expected + 1, day]):
+            return false
+        if expected == 0:
+            if not press("Assess" if day == 1 else "WeekAssess"):
+                return false
+            await process_frame
+            require(at(day, "Practice"), "Una sola variante correcta no basta para completar el día")
+    return true
+
+func portfolio() -> bool:
+    if not press_available("PortfolioReview"):
+        return false
+    await process_frame
+    var es := control("PortfolioSpanish") as TextEdit
+    var en := control("PortfolioEnglish") as TextEdit
+    var link := control("PortfolioLink") as LineEdit
+    if not require(es != null and en != null and link != null, "Revisión manual con versiones ES/EN y enlace opcional"):
+        return false
+    require(es.text.strip_edges().length() >= 80 and en.text.strip_edges().length() >= 80 and es.text != en.text,
+        "Ofrece borradores bilingües distintos y editables")
+    if capture_restored:
+        await screenshot(7, "-portfolio", false)
+    var dir := evidence_file(7).get_base_dir().get_base_dir().path_join("portfolio")
+    var es_path := dir.path_join("semana-01-es.md")
+    var en_path := dir.path_join("semana-01-en.md")
+    var status_path := dir.path_join("estado.md")
+    es.text += "\n\nQA: resultado revisado manualmente."
+    en.text += "\n\nQA: manually reviewed result."
+    link.text = "https://linkedin.com.example.invalid/fde-pilot-test/"
+    if not press_available("PortfolioSave"):
+        return false
+    await process_frame
+    require(not FileAccess.file_exists(es_path) and not FileAccess.file_exists(en_path) and not FileAccess.file_exists(status_path),
+        "El portafolio no acepta dominios ajenos a LinkedIn")
+    link.text = "https://www.linkedin.com/posts/fde-pilot-test_evidencia-activity-1234567890123456789-ABCD"
+    if not press_available("PortfolioSave"):
+        return false
+    await process_frame
+    var saved_es := FileAccess.get_file_as_string(es_path)
+    var saved_en := FileAccess.get_file_as_string(en_path)
+    var status := FileAccess.get_file_as_string(status_path)
+    require(saved_es.contains("QA: resultado revisado manualmente.") and saved_en.contains("QA: manually reviewed result."),
+        "Guarda las ediciones propias en los dos archivos Markdown locales")
+    require(saved_es.contains("NO PUBLICADO") and saved_en.contains("NOT PUBLISHED"), "Los ficheros siguen marcados como borradores")
+    require(status.contains("solo se comprobó su formato") and status.contains("https://www.linkedin.com/posts/fde-pilot-test_evidencia-activity-1234567890123456789-ABCD"),
+        "Conserva el enlace opcional como referencia manual, no como prueba de publicación")
+    require(not saved_es.contains("ALBA-624") and not saved_en.contains("ALBA-624"), "No adjunta automáticamente evidencias del laboratorio")
+    var dialog := control("PortfolioDialog") as Window
+    if not require(dialog != null, "Existe diálogo de revisión"):
+        return false
+    dialog.hide()
+    await process_frame
+    if not press_available("PortfolioReview"):
+        return false
+    await process_frame
+    require(es.text.contains("QA: resultado revisado manualmente.") and en.text.contains("QA: manually reviewed result."),
+        "Reabrir la revisión conserva las ediciones guardadas")
+    dialog.hide()
+    return at(7, "Final")
 
 func day_one() -> bool:
     if not expect(1, "Explore", "Arranque en el prólogo sin progreso anterior"):
@@ -145,20 +287,11 @@ func day_one() -> bool:
     var map := control("Crash") as Control
     if not require(artifact != null and map != null, "Prólogo ofrece controles de exploración"):
         return false
-    require(not artifact.is_visible_in_tree() or artifact.disabled, "Piedra no disponible antes de inspeccionarla")
-    var click := InputEventMouseButton.new()
-    click.button_index = MOUSE_BUTTON_LEFT
-    click.pressed = true
-    click.position = map.size * Vector2(0.75, 0.68)
-    map.call("_GuiInput", click)
-    await process_frame
-    if not artifact.is_visible_in_tree() or artifact.disabled:
-        click.position = map.size * Vector2(0.75, 0.73)
-        map.call("_GuiInput", click)
-        await process_frame
-    if not require(artifact.is_visible_in_tree() and not artifact.disabled, "Inspeccionar la piedra habilita la lección"):
+    require(not artifact.is_visible_in_tree() or artifact.disabled, "Piedra no disponible antes de resolver el entorno")
+    if not await world(1):
         return false
-    artifact.pressed.emit()
+    if not press_available("Artifact"):
+        return false
     await process_frame
     if not expect(1, "Lesson", "Inspección de la piedra revela fragmento 001"):
         return false
@@ -198,8 +331,22 @@ func day_one() -> bool:
     if not press("Assess"):
         return false
     await process_frame
+    require(at(1, "Practice"), "La explicación sin demostrar comprensión no desbloquea el fragmento")
+    if not await mastery(1):
+        return false
+    reason.text = ""
+    if not press("Assess"):
+        return false
+    await process_frame
+    require(at(1, "Practice"), "Dominar el concepto no exime de redactar la bitácora")
+    reason.text = HARNESS_ANSWER
+    if not press("Assess"):
+        return false
+    await process_frame
     if not expect(1, "Complete", "Clasificación y conclusión correctas finalizan la práctica 001"):
         return false
+    require(bool(snapshot().get("world_restored", false)), "El resultado de aprendizaje cambia el mundo del día 1")
+    await screenshot(1, "-restaurado")
     var inventory := FileAccess.get_file_as_string(evidence_file(1).get_base_dir().get_base_dir().path_join("diagnostics/README.md"))
     require(inventory.contains("C# / .NET") and inventory.contains("SQL / SQLite") and inventory.contains("Python"),
         "Día 1 escribe una bitácora de diagnóstico real")
@@ -238,7 +385,9 @@ func day_n(day: int) -> bool:
     if day < 7:
         require(not bool(game.call("PilotOpenDay", day + 1)) and at(day, "Explore"), "No se puede saltar al día %d" % (day + 1))
     await screenshot(day)
-    if not press("WeekArtifact"):
+    if not await world(day):
+        return false
+    if not press_available("WeekArtifact"):
         return false
     await process_frame
     if not expect(day, "Lesson", "El artefacto abre únicamente su propia lección"):
@@ -280,9 +429,23 @@ func day_n(day: int) -> bool:
     if not press("WeekAssess"):
         return false
     await process_frame
+    require(at(day, "Practice"), "La explicación sin demostrar comprensión no desbloquea el fragmento")
+    if not await mastery(day):
+        return false
+    notes.text = ""
+    if not press("WeekAssess"):
+        return false
+    await process_frame
+    require(at(day, "Practice"), "Dominar el concepto no exime de redactar la bitácora")
+    notes.text = NOTES[day]
+    if not press("WeekAssess"):
+        return false
+    await process_frame
     if not expect(day, "Complete", "El trabajo y la justificación completan el día %d" % day):
         return false
     require(evidence_is_valid(day), "Se conserva evidencia del día %d" % day)
+    require(bool(snapshot().get("world_restored", false)), "El resultado de aprendizaje cambia el mundo del día %d" % day)
+    await screenshot(day, "-restaurado")
     if not press("WeekNext"):
         return false
     await process_frame
@@ -307,6 +470,7 @@ func _run() -> void:
         quit(2)
         return
     capture_enabled = "--capture" in OS.get_cmdline_user_args()
+    capture_restored = "--capture-restored" in OS.get_cmdline_user_args()
     if capture_enabled and DisplayServer.get_name() == "headless":
         push_error("Real captures require a graphical renderer. Omit --headless for --capture.")
         quit(2)
@@ -342,8 +506,10 @@ func _run() -> void:
     fresh_scene()
     await process_frame
     require(at(7, "Final"), "El cierre semanal se conserva al volver a abrir")
+    if not await portfolio():
+        require(false, "El portafolio no interrumpe el cierre del piloto")
     if capture_enabled:
-        require(captures.size() == 7, "Siete capturas reales diferentes")
+        require(captures.size() == (14 if capture_restored else 7), "Capturas reales diferentes de todo el recorrido")
     finish()
 
 func finish() -> void:

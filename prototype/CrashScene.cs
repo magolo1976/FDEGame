@@ -20,6 +20,8 @@ public partial class CrashScene : Control
     private double _clock;
     private string _hover = "";
     private bool _tagOpen = true;
+    public string[] HotspotNames { get; set; } = Array.Empty<string>();
+    public int WorldState { get; set; }
     public bool ActiveHotspots
     {
         get => _tagOpen;
@@ -86,6 +88,7 @@ public partial class CrashScene : Control
         DrawRect(new Rect2(1, 1, Math.Max(0, Size.X - 2), Math.Max(0, Size.Y - 2)), new Color("#527b78"), false, 2);
         DrawRect(new Rect2(18, 18, 202, 36), new Color("#081a22d8"));
         DrawString(ThemeDB.FallbackFont, new Vector2(30, 42), $"ZONA {Day:00}  ·  ESCÁNER ECO", HorizontalAlignment.Left, -1, 15, new Color("#d0eee4"));
+        if (WorldState > 0) DrawRelay();
         if (!ActiveHotspots) return;
         foreach (var h in Points)
         {
@@ -105,14 +108,40 @@ public partial class CrashScene : Control
             if (!over) continue;
             string label = h.Id switch
             {
-                "stone" => Day == 1 ? "Piedra de diagnóstico" : "Artefacto",
-                "ship" => Day == 1 ? "Fuselaje" : "Restos",
-                "terminal" => "Señal del terminal",
+                "stone" => HotspotNames.Length > 2 ? HotspotNames[2] : "Artefacto",
+                "ship" => HotspotNames.Length > 0 ? HotspotNames[0] : "Restos",
+                "terminal" => HotspotNames.Length > 1 ? HotspotNames[1] : "Señal",
                 _ => "Árbol caído"
             };
-            var box = new Rect2(point + new Vector2(-85, -55), new Vector2(170, 29));
+            var box = new Rect2(point + new Vector2(-117, -55), new Vector2(234, 29));
             DrawRect(box, new Color("#091c23ea"));
-            DrawString(ThemeDB.FallbackFont, box.Position + new Vector2(0, 20), label, HorizontalAlignment.Center, 170, 15, color);
+            DrawString(ThemeDB.FallbackFont, box.Position + new Vector2(0, 20), label, HorizontalAlignment.Center, 234, 15, color);
+        }
+    }
+    private void DrawRelay()
+    {
+        var to = Size * new Vector2(.75f, .68f);
+        var from = Size * new Vector2(.49f, .77f);
+        var tint = WorldState == 3 ? new Color("#ffd782") : new Color("#96fbe0");
+        var age = (float)(_clock % 1.8) / 1.8f;
+        if (WorldState >= 2)
+        {
+            for (int i = 3; i >= 0; i--)
+            {
+                var shade = new Color(tint, .045f + (3 - i) * .026f);
+                DrawCircle(to, 22 + i * 18, shade);
+            }
+            DrawLine(from, to, new Color(tint, .23f), 3, true);
+            DrawCircle(from.Lerp(to, age), 5, tint);
+            DrawArc(to, 26 + age * 26, 0, Mathf.Tau, 60, new Color(tint, 1 - age), 2, true);
+        }
+        else DrawArc(from, 25 + age * 12, 0, Mathf.Tau, 48, new Color(tint, 1 - age), 2, true);
+        if (WorldState == 3)
+        {
+            var box = new Rect2(18, 61, 260, 34);
+            DrawRect(box, new Color("#0c1f24ee"));
+            DrawString(ThemeDB.FallbackFont, box.Position + new Vector2(10, 23), "✓  SUBSISTEMA RECUPERADO",
+                HorizontalAlignment.Left, -1, 15, tint);
         }
     }
 }
