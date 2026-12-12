@@ -1,0 +1,61 @@
+name: Godot .NET — compilar y capturar semana 1
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "prototype/**"
+      - "tools/validate_pilot.py"
+      - ".github/workflows/godot-week-one.yml"
+
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar recursos, voces y siete días
+        run: python3 tools/validate_pilot.py
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Instalar Godot 4.3 .NET y librerías gráficas
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libgl1 libx11-6 libxcursor1 libxinerama1 libxi6 libxrandr2 libasound2 unzip
+          curl --fail --location --retry 3 --output /tmp/godot.zip \
+            https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_mono_linux_x86_64.zip
+          mkdir -p /tmp/godot
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          find /tmp/godot -type f -name 'Godot*' -exec chmod +x {} \;
+          GODOT="$(find /tmp/godot -type f -name 'Godot*.x86_64' | head -1)"
+          test -n "$GODOT"
+          echo "GODOT=$GODOT" >> "$GITHUB_ENV"
+      - name: Restaurar y compilar C#
+        run: |
+          dotnet restore prototype/FDEGame.csproj
+          dotnet build prototype/FDEGame.csproj --configuration Debug --no-restore
+      - name: Importar escenas y recursos en Godot
+        run: |
+          "$GODOT" --headless --path prototype --editor --quit
+      - name: Capturar siete escenas reales
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          mkdir -p captures
+          for day in 1 2 3 4 5 6 7; do
+            printf -v num "%02d" "$day"
+            xvfb-run -a -s "-screen 0 1280x720x24" \
+              "$GODOT" --path prototype --rendering-method gl_compatibility \
+              --script res://tools/Capture.gd -- \
+              "--day=$day" "--output=$GITHUB_WORKSPACE/captures/day$num.png"
+            test -s "captures/day$num.png"
+            file "captures/day$num.png"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godot-semana-01-capturas
+          path: captures/*.png
+          if-no-files-found: warn
