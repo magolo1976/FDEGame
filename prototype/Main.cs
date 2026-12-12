@@ -35,6 +35,7 @@ public partial class Main : Control
         page.AddThemeConstantOverride("separation", 10);
         margin.AddChild(page);
         var header = new HBoxContainer();
+        header.AddThemeConstantOverride("separation", 20);
         page.AddChild(header);
         var heading = new Label { Text = "FDE GAME  /  EL DESPERTAR", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         heading.AddThemeFontSizeOverride("font_size", 24);
