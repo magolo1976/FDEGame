@@ -36,6 +36,20 @@ public partial class Main
         _ => throw new InvalidOperationException()
     };
 
+    // Solo vista previa: no ejecuta laboratorios, no guarda progreso y no desbloquea pistas.
+    // Utilizado por Capture.gd para documentar visualmente cada fase con Godot real.
+    public void PreviewDayForScreenshot(int day)
+    {
+        if (day < 1 || day > 7) throw new ArgumentOutOfRangeException(nameof(day));
+        _voice.Stop();
+        CloseWeekLab();
+        _day = day;
+        _stage = Stage.Explore;
+        _weekLabDone = false;
+        _scene.Day = day;
+        Render();
+    }
+
     private void BuildWeekHeader(HBoxContainer header)
     {
         _dayIndicator = new Label { Name = "DayIndicator" };
