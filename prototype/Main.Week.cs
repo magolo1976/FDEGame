@@ -28,6 +28,7 @@ public partial class Main
     private TextEdit _weekTerminal = null!, _weekNotes = null!;
     private LineEdit _weekInput = null!;
     private AudioStreamPlayer _voice = null!;
+    private AcceptDialog _transcriptDialog = null!;
     private string EvidenceFor(int day) => $"user://pilot-runs/{_runId}/evidence/day-{day:00}.md";
     private string LabRoot() => ProjectSettings.GlobalizePath($"user://pilot-runs/{_runId}");
     private MissionSpec Spec => _day switch
@@ -86,12 +87,15 @@ public partial class Main
         page.AddChild(controls);
         _hintButton = ButtonAt(controls, "WeekHint", "Pista de ECO", ShowHint);
         _voiceButton = ButtonAt(controls, "EcoPlay", "Escuchar a ECO", PlayVoice);
+        ButtonAt(controls, "EcoTranscript", "Leer narración", ShowTranscript);
         _pauseVoice = ButtonAt(controls, "EcoStop", "Detener voz", () => { _voice.Stop(); RenderVoice(); });
         _openFolder = ButtonAt(controls, "WeekFolder", "Abrir carpeta del laboratorio", OpenFolder);
         _weekNext = ButtonAt(page, "WeekNext", "Continuar", WeekNext);
         _voice = new AudioStreamPlayer { Name = "Eco" };
         _voice.Finished += RenderVoice;
         AddChild(_voice);
+        _transcriptDialog = new AcceptDialog { Title = "ECO · Transcripción de la narración" };
+        AddChild(_transcriptDialog);
     }
 
     private void RenderWeekChrome()
@@ -140,6 +144,18 @@ public partial class Main
         _weekNext.Text = _stage == Stage.Complete ? "Leer la pista grabada" :
             _day == 7 ? "Cerrar la primera semana" : $"Viajar al fragmento {_day + 1:00}";
         if (practice && _weekTerminal.Text.Length == 0) DisplayTerminal();
+    }
+
+    private void ShowTranscript()
+    {
+        string path = $"res://audio/day{_day:00}.txt";
+        if (!FileAccess.FileExists(path))
+        {
+            _feedback.Text = "No se encuentra la transcripción de ECO.";
+            return;
+        }
+        _transcriptDialog.DialogText = FileAccess.GetFileAsString(path);
+        _transcriptDialog.PopupCentered(new Vector2I(760, 420));
     }
 
     private void PlayVoice()
