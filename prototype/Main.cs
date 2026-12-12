@@ -205,7 +205,7 @@ public partial class Main : Control
         _story.Show();
         _status.Text = _stage switch
         {
-            Stage.Explore => "Prólogo · Explora los objetos del escenario",
+            Stage.Explore => "Prólogo · " + ChapterOneCatalog.Get(1).Room + " · " + ChapterOneCatalog.Get(1).Artifact,
             Stage.Lesson => "Fragmento 001 · Diagnóstico de C#, SQL y Python",
             Stage.Practice => "Laboratorio 01 · Diagnostica el terminal y registra evidencias",
             Stage.Complete => "Fragmento 001 · Comprobaciones y clasificación completadas",
@@ -215,12 +215,12 @@ public partial class Main : Control
         _story.SizeFlagsVertical = _stage == Stage.Lesson ? SizeFlags.ExpandFill : SizeFlags.Fill;
         _story.Text = _stage switch
         {
-            Stage.Explore => "[b]La Tierra. Una época imposible.[/b]\nLa nave ha caído. ECO: «No recuerdo el camino de vuelta. Inspecciona los restos y busca la piedra negra».",
+            Stage.Explore => "[b]La Tierra. Una época imposible.[/b]\\nVolvías a casa cuando una nebulosa temporal destruyó la nave. ECO lanzó cápsulas de respaldo; cada una quedó atrapada en un objeto de otra época. Has perdido el conocimiento de tu oficio, no tu identidad.\\n\\nECO: «Primero hay que saber qué funciona. Inspecciona los restos y busca la piedra negra».",
             Stage.Lesson => LessonText,
             Stage.Practice => "[b]ECO necesita un diagnóstico, no una instalación.[/b]\nEjecuta los comandos fijos en este equipo, clasifica las tres salidas y explica qué harías después. El texto se guarda solo en tu equipo.",
             Stage.Complete => "[b]Bitácora de diagnóstico guardada.[/b]\nArchivo: " + ProjectSettings.GlobalizePath(Evidence) +
                 "\n" + World.RestoredDialogue + "\nSe verificó la clasificación y dos casos nuevos; tu explicación se conserva para revisión.",
-            _ => "[b]ECO: «La piedra solo señala el camino».[/b]\nSigue las raíces del árbol caído junto al cráter. Allí aguarda el fragmento 002, cuyo contenido sigue oculto."
+            _ => "[b]ECO: «La piedra solo señala el camino».[/b]\\n" + ChapterOneCatalog.Get(1).NextClue + " El contenido del fragmento siguiente sigue oculto."
         };
         _scene.Visible = _stage is Stage.Explore or Stage.Complete;
         _reset.Disabled = _busy;
