@@ -82,7 +82,7 @@ public partial class Main
 
     private void RenderWeekChrome()
     {
-        _dayIndicator.Text = $"FRAGMENTO {_day:00}  /  07";
+        _dayIndicator.Text = $"FRAGMENTO {_day:00} / 07  ·  {ChapterOneCatalog.Get(_day).Room}";
         _reset.Disabled = _busy || _weekBusy;
         _guide.Text = _stage == Stage.Explore && _day > 1 ? Recaps[_day - 1] : "";
         _guide.Visible = _guide.Text.Length != 0;
@@ -95,22 +95,23 @@ public partial class Main
 
     private void RenderWeekMission()
     {
-        _status.Text = _stage == Stage.Final ? "SEMANA 1 COMPLETADA · EL TERMINAL DE LOS ECOS" : $"DÍA {_day:00}  /  {Titles[_day - 1]}";
+        var narrative = ChapterOneCatalog.Get(_day);
+        _status.Text = _stage == Stage.Final ? "SEMANA 1 COMPLETADA · EL TERMINAL DE LOS ECOS" : $"DÍA {_day:00}  /  {narrative.Mission}";
         _scene.Visible = _stage is Stage.Explore or Stage.Complete or Stage.Final;
         _weekArtifact.Visible = _stage == Stage.Explore && _worldReady;
-        _weekArtifact.Text = "Examinar el artefacto";
+        _weekArtifact.Text = "Examinar: " + narrative.Artifact;
         _weekStory.Visible = _stage != Stage.Practice;
         _weekStory.SizeFlagsVertical = _stage is Stage.Explore or Stage.Complete or Stage.Final ? SizeFlags.Fill : SizeFlags.ExpandFill;
         _weekStory.CustomMinimumSize = new Vector2(0, _stage == Stage.Final ? 102 : 68);
         _weekStory.Text = _stage switch
         {
-            Stage.Explore => Spec.Intro,
-            Stage.Lesson => Spec.Objective + "\n\n" + Spec.Lesson,
+            Stage.Explore => "PREHISTORIA · " + narrative.Room + "\nObjeto-ancla: " + narrative.Artifact + "\n\n" + Spec.Intro,
+            Stage.Lesson => narrative.RoadmapTitle + "\n\n" + Spec.Objective + "\n\n" + Spec.Lesson,
             Stage.Complete => World.RestoredDialogue +
                 "\n\nBitácora: evidence/day-" + _day.ToString("00") + ".md",
-            Stage.Clue => Spec.Clue,
+            Stage.Clue => narrative.NextClue,
             Stage.Final => "Los siete fragmentos han devuelto al terminal su capacidad de diagnóstico.\n\n" +
-                Spec.Clue + "\n\nFin del piloto. La octava misión no está disponible.",
+                narrative.NextClue + "\n\nFin del piloto. La octava misión no está disponible.",
             _ => ""
         };
         _weekLesson.Visible = _stage == Stage.Lesson;
