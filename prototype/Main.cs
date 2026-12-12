@@ -215,12 +215,12 @@ public partial class Main : Control
         _story.SizeFlagsVertical = _stage == Stage.Lesson ? SizeFlags.ExpandFill : SizeFlags.Fill;
         _story.Text = _stage switch
         {
-            Stage.Explore => "[b]La Tierra. Una época imposible.[/b]\\nVolvías a casa cuando una nebulosa temporal destruyó la nave. ECO lanzó cápsulas de respaldo; cada una quedó atrapada en un objeto de otra época. Has perdido el conocimiento de tu oficio, no tu identidad.\\n\\nECO: «Primero hay que saber qué funciona. Inspecciona los restos y busca la piedra negra».",
+            Stage.Explore => "[b]La Tierra. Una época imposible.[/b]\nVolvías a casa cuando una nebulosa temporal destruyó la nave. ECO lanzó cápsulas de respaldo; cada una quedó atrapada en un objeto de otra época. Has perdido el conocimiento de tu oficio, no tu identidad.\n\nECO: «Primero hay que saber qué funciona. Inspecciona los restos y busca la piedra negra».",
             Stage.Lesson => LessonText,
             Stage.Practice => "[b]ECO necesita un diagnóstico, no una instalación.[/b]\nEjecuta los comandos fijos en este equipo, clasifica las tres salidas y explica qué harías después. El texto se guarda solo en tu equipo.",
             Stage.Complete => "[b]Bitácora de diagnóstico guardada.[/b]\nArchivo: " + ProjectSettings.GlobalizePath(Evidence) +
                 "\n" + World.RestoredDialogue + "\nSe verificó la clasificación y dos casos nuevos; tu explicación se conserva para revisión.",
-            _ => "[b]ECO: «La piedra solo señala el camino».[/b]\\n" + ChapterOneCatalog.Get(1).NextClue + " El contenido del fragmento siguiente sigue oculto."
+            _ => "[b]ECO: «La piedra solo señala el camino».[/b]\n" + ChapterOneCatalog.Get(1).NextClue + " El contenido del fragmento siguiente sigue oculto."
         };
         _scene.Visible = _stage is Stage.Explore or Stage.Complete;
         _reset.Disabled = _busy;
