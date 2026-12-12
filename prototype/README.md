@@ -26,3 +26,11 @@ Tras el día 7 se abre **Preparar portfolio y LinkedIn**. Los borradores ES/EN y
 
 ## Verificación
 Ver [prueba del piloto](tools/PilotQA.md). Comprueba el recorrido completo en un perfil temporal, no en la partida real. Para capturas usa el modo gráfico del mismo test, que genera un PNG de cada escenario ejecutado en Godot.
+
+## Adaptación narrativa v0.2 (12-12-2026)
+
+Los **siete días** conservan sus laboratorios y pruebas existentes; ahora la presentación obtiene el nombre curricular, estancia, objeto-ancla y pista siguiente de `data/chapter01.json` mediante `ChapterOneCatalog.cs`. El prólogo explica las cápsulas temporales de ECO y la pérdida del oficio, no de la identidad. El día 006 se ubica en la plataforma de baliza al otro lado del cráter, evitando repetir la estancia del día 001.
+
+La historia no ejecuta acciones sobre la época real: las prácticas permanecen en el laboratorio privado de la partida. ECO no certifica por sí solo el dominio; los resultados deterministas y las bitácoras deben revisarse conforme al GDD. El nuevo catálogo describe la narrativa, no sustituye los verificadores existentes.
+
+**Limitaciones:** no se han regenerado los fondos SVG ni las voces grabadas, por lo que algunos elementos visuales o audios pueden conservar el guion anterior. Las rutas de recursos reales usan `day01.svg` a `day07.svg` (dos dígitos), no `day001.svg`. No se ha compilado ni ejecutado Godot en esta sesión; **no existe captura real nueva verificada**. El alcance del capítulo 2 sigue fuera de este piloto.

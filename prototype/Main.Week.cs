@@ -28,6 +28,7 @@ public partial class Main
     private TextEdit _weekTerminal = null!, _weekNotes = null!;
     private LineEdit _weekInput = null!;
     private AudioStreamPlayer _voice = null!;
+    private AcceptDialog _transcriptDialog = null!;
     private string EvidenceFor(int day) => $"user://pilot-runs/{_runId}/evidence/day-{day:00}.md";
     private string LabRoot() => ProjectSettings.GlobalizePath($"user://pilot-runs/{_runId}");
     private MissionSpec Spec => _day switch
@@ -35,6 +36,20 @@ public partial class Main
         2 => Day02.Spec, 3 => Day03.Spec, 4 => Day04.Spec, 5 => Day05.Spec, 6 => Day06.Spec, 7 => Day07.Spec,
         _ => throw new InvalidOperationException()
     };
+
+    // Solo vista previa: no ejecuta laboratorios, no guarda progreso y no desbloquea pistas.
+    // Utilizado por Capture.gd para documentar visualmente cada fase con Godot real.
+    public void PreviewDayForScreenshot(int day)
+    {
+        if (day < 1 || day > 7) throw new ArgumentOutOfRangeException(nameof(day));
+        _voice.Stop();
+        CloseWeekLab();
+        _day = day;
+        _stage = Stage.Explore;
+        _weekLabDone = false;
+        _scene.Day = day;
+        Render();
+    }
 
     private void BuildWeekHeader(HBoxContainer header)
     {
@@ -72,17 +87,20 @@ public partial class Main
         page.AddChild(controls);
         _hintButton = ButtonAt(controls, "WeekHint", "Pista de ECO", ShowHint);
         _voiceButton = ButtonAt(controls, "EcoPlay", "Escuchar a ECO", PlayVoice);
+        ButtonAt(controls, "EcoTranscript", "Leer narración", ShowTranscript);
         _pauseVoice = ButtonAt(controls, "EcoStop", "Detener voz", () => { _voice.Stop(); RenderVoice(); });
         _openFolder = ButtonAt(controls, "WeekFolder", "Abrir carpeta del laboratorio", OpenFolder);
         _weekNext = ButtonAt(page, "WeekNext", "Continuar", WeekNext);
         _voice = new AudioStreamPlayer { Name = "Eco" };
         _voice.Finished += RenderVoice;
         AddChild(_voice);
+        _transcriptDialog = new AcceptDialog { Title = "ECO · Transcripción de la narración" };
+        AddChild(_transcriptDialog);
     }
 
     private void RenderWeekChrome()
     {
-        _dayIndicator.Text = $"FRAGMENTO {_day:00}  /  07";
+        _dayIndicator.Text = $"FRAGMENTO {_day:00} / 07  ·  {ChapterOneCatalog.Get(_day).Room}";
         _reset.Disabled = _busy || _weekBusy;
         _guide.Text = _stage == Stage.Explore && _day > 1 ? Recaps[_day - 1] : "";
         _guide.Visible = _guide.Text.Length != 0;
@@ -95,22 +113,23 @@ public partial class Main
 
     private void RenderWeekMission()
     {
-        _status.Text = _stage == Stage.Final ? "SEMANA 1 COMPLETADA · EL TERMINAL DE LOS ECOS" : $"DÍA {_day:00}  /  {Titles[_day - 1]}";
+        var narrative = ChapterOneCatalog.Get(_day);
+        _status.Text = _stage == Stage.Final ? "SEMANA 1 COMPLETADA · EL TERMINAL DE LOS ECOS" : $"DÍA {_day:00}  /  {narrative.Mission}";
         _scene.Visible = _stage is Stage.Explore or Stage.Complete or Stage.Final;
         _weekArtifact.Visible = _stage == Stage.Explore && _worldReady;
-        _weekArtifact.Text = "Examinar el artefacto";
+        _weekArtifact.Text = "Examinar: " + narrative.Artifact;
         _weekStory.Visible = _stage != Stage.Practice;
         _weekStory.SizeFlagsVertical = _stage is Stage.Explore or Stage.Complete or Stage.Final ? SizeFlags.Fill : SizeFlags.ExpandFill;
         _weekStory.CustomMinimumSize = new Vector2(0, _stage == Stage.Final ? 102 : 68);
         _weekStory.Text = _stage switch
         {
-            Stage.Explore => Spec.Intro,
-            Stage.Lesson => Spec.Objective + "\n\n" + Spec.Lesson,
+            Stage.Explore => "PREHISTORIA · " + narrative.Room + "\nObjeto-ancla: " + narrative.Artifact + "\n\n" + Spec.Intro,
+            Stage.Lesson => narrative.RoadmapTitle + "\n\n" + Spec.Objective + "\n\n" + Spec.Lesson,
             Stage.Complete => World.RestoredDialogue +
                 "\n\nBitácora: evidence/day-" + _day.ToString("00") + ".md",
-            Stage.Clue => Spec.Clue,
+            Stage.Clue => narrative.NextClue,
             Stage.Final => "Los siete fragmentos han devuelto al terminal su capacidad de diagnóstico.\n\n" +
-                Spec.Clue + "\n\nFin del piloto. La octava misión no está disponible.",
+                narrative.NextClue + "\n\nFin del piloto. La octava misión no está disponible.",
             _ => ""
         };
         _weekLesson.Visible = _stage == Stage.Lesson;
@@ -125,6 +144,18 @@ public partial class Main
         _weekNext.Text = _stage == Stage.Complete ? "Leer la pista grabada" :
             _day == 7 ? "Cerrar la primera semana" : $"Viajar al fragmento {_day + 1:00}";
         if (practice && _weekTerminal.Text.Length == 0) DisplayTerminal();
+    }
+
+    private void ShowTranscript()
+    {
+        string path = $"res://audio/day{_day:00}.txt";
+        if (!FileAccess.FileExists(path))
+        {
+            _feedback.Text = "No se encuentra la transcripción de ECO.";
+            return;
+        }
+        _transcriptDialog.DialogText = FileAccess.GetFileAsString(path);
+        _transcriptDialog.PopupCentered(new Vector2I(760, 420));
     }
 
     private void PlayVoice()
