@@ -69,9 +69,8 @@ def check() -> None:
             if len(txt.read_text(encoding="utf-8").strip()) < 50:
                 warnings.append(f"día {i}: subtítulos demasiado breves")
         if i >= 2:
-            if not (P / f"Day{i:02d}.cs").is_file():
-                # Los motores de laboratorio pueden estar organizados en otro archivo.
-                warnings.append(f"día {i}: comprobar ubicación de implementación del laboratorio")
+            if not require(P / "week" / f"Day{i:02d}.cs", f"día {i} laboratorio"):
+                continue
     if len(set(rooms)) != 7:
         errors.append("catálogo: se repiten estancias")
     for day in days[:-1]:
