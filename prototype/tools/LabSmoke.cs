@@ -12,6 +12,18 @@ public partial class LabSmoke : Node
         Directory.CreateDirectory(root);
         Func<string, ILab>[] labs = { Day02.Open, Day03.Open, Day04.Open, Day05.Open, Day06.Open, Day07.Open };
         bool all = true;
+        try
+        {
+            var readings = Diagnostics.RunAsync().GetAwaiter().GetResult();
+            if (readings.Length != 3 || Array.Exists(readings, r => string.IsNullOrWhiteSpace(r.Tool)))
+                throw new InvalidOperationException("Se esperaban tres diagnósticos reales");
+            GD.Print("LAB_SMOKE_DAY_01: OK (diagnósticos ejecutados)");
+        }
+        catch (Exception ex)
+        {
+            all = false;
+            GD.PushError("LAB_SMOKE_DAY_01: " + ex.GetType().Name + ": " + ex.Message);
+        }
         for (int i = 0; i < labs.Length; i++)
         {
             int day = i + 2;
